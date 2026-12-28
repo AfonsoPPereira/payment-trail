@@ -1,0 +1,1 @@
+{"name":"@payment-trail/shared","private":true,"type":"module","exports":{"./*":"./src/*.ts"},"dependencies":{"@confluentinc/kafka-javascript":"^1.11.1","node-pg-migrate":"^9.0.1","pg":"^8.23.1","zod":"^4.6.7"}}
