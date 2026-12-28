@@ -1,0 +1,1 @@
+{"name":"@payment-trail/ledger","private":true,"type":"module","dependencies":{"@payment-trail/shared":"*","pg":"^8.23.1"}}

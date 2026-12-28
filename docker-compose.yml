@@ -1,0 +1,80 @@
+# Runs everything locally. The credentials below are not used anywhere else.
+name: payment-trail
+
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created on purpose, with three partitions.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5462:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./docker/databases.sql:/docker-entrypoint-initdb.d/databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  ledger:
+    build: { context: ., target: service }
+    restart: unless-stopped
+    command: node ledger/src/main.ts
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db/ledger
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      db: { condition: service_healthy }
+      kafka: { condition: service_started }
+
+  payments-worker:
+    build: { context: ., target: service }
+    restart: unless-stopped
+    command: node payments/src/worker.ts
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db/payments
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      db: { condition: service_healthy }
+      kafka: { condition: service_started }
+
+  web:
+    build: { context: ., target: web }
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db/payments
+      LEDGER_URL: http://ledger:4000
+    ports:
+      - "127.0.0.1:3030:3000"
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  db-data:
+  kafka-data:
